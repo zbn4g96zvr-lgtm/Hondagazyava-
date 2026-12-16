@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Honda Dio 27">
+<title>Honda Dio AF27</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; height: 100dvh; overflow: hidden;
+    background: #0f172a; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", Roboto, sans-serif;
+    touch-action: none;
+  }
+  #game-container {
+    position: relative; width: 100%; height: 100%; height: 100dvh; max-width: 480px; margin: 0 auto;
+    background: #1e293b; overflow: hidden; display: flex; flex-direction: column;
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+  #hud {
+    position: absolute; top: max(48px, env(safe-area-inset-top)); left: 0; right: 0;
+    padding: 8px 14px 0 14px; pointer-events: none; z-index: 10;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .hud-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+  .badge {
+    background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 14px;
+    padding: 6px 10px; color: #fff; font-weight: 700; font-size: 13px;
+    display: flex; align-items: center; gap: 5px;
+  }
+  .hp-bar-wrap { width: 86px; height: 11px; background: rgba(255,255,255,0.15); border-radius: 6px; overflow: hidden; }
+  #hp-bar { width: 100%; height: 100%; background: linear-gradient(90deg, #ef4444, #22c55e); transition: width 0.2s; }
+  #soda-count { color: #38bdf8; }
+  #speed-val { color: #facc15; font-variant-numeric: tabular-nums; }
+  #record-val { color: #c084fc; font-variant-numeric: tabular-nums; }
+  #dist-val { font-variant-numeric: tabular-nums; }
+
+  #controls {
+    position: absolute;
+    bottom: calc(max(24px, env(safe-area-inset-bottom)) + 10px);
+    left: 16px; right: 16px; z-index: 50;
+    display: flex; justify-content: center; align-items: center; pointer-events: auto;
+  }
+  .btn-wheelie {
+    width: 100%; height: 92px;
+    border: 3px solid rgba(255, 255, 255, 0.35); border-radius: 26px;
+    background: linear-gradient(135deg, #f59e0b, #ea580c);
+    color: #fff; font-weight: 900; font-size: 24px; letter-spacing: 0.5px; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    box-shadow: 0 10px 30px rgba(234, 88, 12, 0.55);
+    transition: transform 0.08s, filter 0.1s, box-shadow 0.1s;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn-wheelie:active, .btn-wheelie.holding {
+    transform: scale(0.95); filter: brightness(1.2); border-color: #fff;
+    box-shadow: 0 4px 16px rgba(234, 88, 12, 0.8);
+  }
+  .btn-wheelie small { font-size: 13px; font-weight: 700; opacity: 0.92; }
+
+  #overlay {
+    position: absolute; inset: 0; background: rgba(10, 14, 23, 0.92); backdrop-filter: blur(10px);
+    z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 24px; text-align: center; color: #fff;
+  }
+  #overlay h1 { font-size: 28px; font-weight: 900; margin-bottom: 10px; color: #f97316; }
+  #overlay p { font-size: 14px; color: #cbd5e1; line-height: 1.6; margin-bottom: 22px; max-width: 320px; }
+  #start-btn {
+    background: linear-gradient(135deg, #f97316, #ea580c); border: none; border-radius: 18px;
+    padding: 16px 40px; font-size: 19px; font-weight: 900; color: #fff; cursor: pointer;
+    box-shadow: 0 8px 22px rgba(249, 115, 22, 0.45);
+  }
+  #drink-banner {
+    position: absolute; top: 28%; left: 50%; transform: translate(-50%, -50%) scale(0.85);
+    background: rgba(2, 132, 199, 0.94); color: #fff; padding: 9px 20px; border-radius: 18px;
+    font-weight: 900; font-size: 18px; pointer-events: none; opacity: 0; z-index: 25;
+    transition: opacity 0.2s, transform 0.2s; white-space: nowrap; box-shadow: 0 0 25px #38bdf8;
+  }
+  #drink-banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1.05); }
+</style>
+</head>
+<body>
+<div id="game-container">
+  <canvas id="canvas"></canvas>
+
+  <div id="hud">
+    <div class="hud-row">
+      <div class="badge"><span>❤️</span><div class="hp-bar-wrap"><div id="hp-bar"></div></div></div>
+      <div class="badge">🥤 <span id="soda-count">2</span> <small style="font-size:10px;opacity:.75">(2× тап)</small></div>
+      <div class="badge">⚡ <span id="speed-val">55</span> км/ч</div>
+    </div>
+    <div class="hud-row">
+      <div class="badge">📍 <span id="dist-val">0</span> м</div>
+      <div class="badge">🏆 Рекорд: <span id="record-val">0</span> м</div>
+    </div>
+  </div>
+
+  <div id="drink-banner">🥤 ГЛОТОК ГАЗЯВЫ! 100 КМ/Ч!</div>
+
+  <div id="controls">
+    <button class="btn-wheelie" id="btn-wheelie" type="button">
+      <span>🏍️ НА ДЫБЫ</span>
+      <small>Зажми и держи</small>
+    </button>
+  </div>
+
+  <div id="overlay">
+    <h1>HONDA DIO AF27</h1>
+    <p>
+      <b>Свайп вверх / вниз</b> — смена полосы<br>
+      <b>Свайп вправо</b> — прыжок через ямы<br>
+      <b>Свайп влево</b> — плюнуть в полицию<br>
+      <b>Двойной тап</b> — глотнуть газявы (100 км/ч)<br>
+      <b>Большая кнопка внизу</b> — зажать, чтобы встать на дыбы
+    </p>
+    <button id="start-btn" type="button">ПОГНАЛИ!</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function resize() {
+  const rect = canvas.parentElement.getBoundingClientRect();
+  canvas.width = rect.width * window.devicePixelRatio;
+  canvas.height = rect.height * window.devicePixelRatio;
+  ctx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+const UI = {
+  hpBar: document.getElementById('hp-bar'),
+  soda: document.getElementById('soda-count'),
+  speed: document.getElementById('speed-val'),
+  dist: document.getElementById('dist-val'),
+  record: document.getElementById('record-val'),
+  overlay: document.getElementById('overlay'),
+  startBtn: document.getElementById('start-btn'),
+  wheelieBtn: document.getElementById('btn-wheelie'),
+  drinkBanner: document.getElementById('drink-banner')
+};
+
+let bestDist = 0;
+try { bestDist = parseInt(localStorage.getItem('dio27_side_best') || '0', 10); } catch(e) {}
+UI.record.textContent = bestDist;
+
+let state = {
+  running: false, hp: 100, soda: 2, dist: 0, speed: 55,
+  nitroTimer: 0, drinkAnimTimer: 0, beerWobble: 0,
+  lane: 1, y: 0, wheelieAngle: 0, holdingWheelie: false,
+  z: 0, vz: 0, roadOffset: 0, cityOffset: 0,
+  items: [], potholes: [], spits: [], bullets: [], cops: [], particles: [],
+  spawnTimer: 0, copTimer: 0
+};
+
+function getRoadMetrics() {
+  const ch = canvas.height / window.devicePixelRatio;
+  return { roadTop: ch * 0.40, roadHeight: ch * 0.34 };
+}
+
+function getLaneY(laneIndex) {
+  const { roadTop, roadHeight } = getRoadMetrics();
+  return roadTop + roadHeight * (0.20 + laneIndex * 0.30);
+}
+
+function setLane(l) { state.lane = Math.max(0, Math.min(2, l)); }
+
+function startWheelie(e) {
+  if (e) e.preventDefault();
+  if (!state.running) return;
+  state.holdingWheelie = true;
+  UI.wheelieBtn.classList.add('holding');
+}
+function stopWheelie(e) {
+  if (e) e.preventDefault();
+  state.holdingWheelie = false;
+  UI.wheelieBtn.classList.remove('holding');
+}
+
+UI.wheelieBtn.addEventListener('touchstart', startWheelie, { passive: false });
+UI.wheelieBtn.addEventListener('touchend', stopWheelie, { passive: false });
+UI.wheelieBtn.addEventListener('touchcancel', stopWheelie, { passive: false });
+UI.wheelieBtn.addEventListener('mousedown', startWheelie);
+window.addEventListener('mouseup', stopWheelie);
+
+function drinkSoda() {
+  if (!state.running || state.soda <= 0) return;
+  state.soda--;
+  state.nitroTimer = 3.5;
+  state.drinkAnimTimer = 1.1;
+  UI.drinkBanner.classList.add('show');
+  setTimeout(() => UI.drinkBanner.classList.remove('show'), 1200);
+}
+
+function doJump() {
+  if (!state.running) return;
+  if (state.z === 0) state.vz = 435;
+}
+
+function doSpit() {
+  if (!state.running) return;
+  const cw = canvas.width / window.devicePixelRatio;
+  state.spits.push({ x: cw * 0.46 - 18, y: state.y - 26 - state.z, vx: -470, r: 6 });
+}
+
+let lastTapTime = 0, touchStartX = 0, touchStartY = 0, swipedThisTouch = false;
+
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (!state.running) return;
+  touchStartX = e.clientX; touchStartY = e.clientY; swipedThisTouch = false;
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  e.preventDefault();
+  if (!state.running || swipedThisTouch) return;
+  const dx = e.clientX - touchStartX, dy = e.clientY - touchStartY;
+  if (Math.abs(dx) > 26 || Math.abs(dy) > 26) {
+    swipedThisTouch = true;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      if (dx > 0) doJump(); else doSpit();
+    } else {
+      if (dy < 0) setLane(state.lane - 1); else setLane(state.lane + 1);
+    }
+  }
+});
+
+canvas.addEventListener('pointerup', (e) => {
+  e.preventDefault();
+  if (!state.running || swipedThisTouch) return;
+  const now = performance.now();
+  if (now - lastTapTime < 330) { drinkSoda(); lastTapTime = 0; }
+  else lastTapTime = now;
+});
+
+function resetGame() {
+  const cw = canvas.width / window.devicePixelRatio;
+  state = {
+    running: true, hp: 100, soda: 2, dist: 0, speed: 55,
+    nitroTimer: 0, drinkAnimTimer: 0, beerWobble: 0,
+    lane: 1, y: getLaneY(1), wheelieAngle: 0, holdingWheelie: false,
+    z: 0, vz: 0, roadOffset: 0, cityOffset: 0,
+    items: [], potholes: [], spits: [], bullets: [],
+    cops: [{ lane: 1, x: cw * 0.14, y: getLaneY(1), mode: 'chase', shootCd: 1.5 }],
+    particles: [], spawnTimer: 0, copTimer: 5
+  };
+  UI.wheelieBtn.classList.remove('holding');
+  setLane(1);
+  UI.overlay.style.display = 'none';
+}
+
+UI.startBtn.addEventListener('click', resetGame);
+UI.startBtn.addEventListener('touchend', (e) => { e.preventDefault(); resetGame(); });
+
+function gameOver() {
+  state.running = false;
+  state.holdingWheelie = false;
+  UI.wheelieBtn.classList.remove('holding');
+  const finalDist = Math.floor(state.dist);
+  if (finalDist > bestDist) {
+    bestDist = finalDist;
+    try { localStorage.setItem('dio27_side_best', bestDist); } catch(e) {}
+    UI.record.textContent = bestDist;
+  }
+  UI.overlay.querySelector('h1').textContent = 'ПОТРАЧЕНО!';
+  UI.overlay.querySelector('p').innerHTML = `Ты проехал <b>${finalDist} м</b> на чёрной Honda Dio 27.<br>Рекорд: <b>${bestDist} м</b>.`;
+  UI.startBtn.textContent = 'ЕЩЁ РАЗ';
+  UI.overlay.style.display = 'flex';
+}
+
+let lastTime = performance.now();
+
+function update(dt) {
+  if (!state.running) return;
+  const cw = canvas.width / window.devicePixelRatio;
+  const playerX = cw * 0.46;
+
+  if (state.nitroTimer > 0) {
+    state.nitroTimer -= dt;
+    state.speed += (100 - state.speed) * Math.min(1, dt * 8);
+  } else {
+    const baseSpeed = 55 + Math.min(20, state.dist / 450);
+    state.speed += (baseSpeed - state.speed) * Math.min(1, dt * 4);
+  }
+
+  if (state.drinkAnimTimer > 0) state.drinkAnimTimer -= dt;
+  if (state.beerWobble > 0) state.beerWobble -= dt;
+
+  if (state.holdingWheelie) state.wheelieAngle = Math.min(68, state.wheelieAngle + 95 * dt);
+  else state.wheelieAngle = Math.max(0, state.wheelieAngle - 135 * dt);
+
+  const pxPerSec = state.speed * 6.5;
+  state.dist += (state.speed / 3.6) * dt;
+  state.roadOffset = (state.roadOffset + pxPerSec * dt) % 64;
+  state.cityOffset = (state.cityOffset + pxPerSec * 0.25 * dt) % 360;
+
+  state.y += (getLaneY(state.lane) - state.y) * Math.min(1, dt * 14);
+
+  if (state.z > 0 || state.vz > 0) {
+    state.z += state.vz * dt;
+    state.vz -= 1150 * dt;
+    if (state.z <= 0) { state.z = 0; state.vz = 0; }
+  }
+
+  if (state.wheelieAngle > 61) state.hp -= 18 * dt;
+
+  state.spawnTimer -= dt;
+  if (state.spawnTimer <= 0) {
+    state.spawnTimer = Math.max(0.6, 1.25 - state.dist / 8500);
+    const lane = Math.floor(Math.random() * 3);
+    const r = Math.random();
+    if (r < 0.44) state.potholes.push({ lane, x: cw + 50, y: getLaneY(lane), rx: 22, ry: 8 });
+    else if (r < 0.88) state.items.push({ type: 'soda', lane, x: cw + 50, y: getLaneY(lane) });
+    else state.items.push({ type: 'beer', lane, x: cw + 50, y: getLaneY(lane) });
+  }
+
+  for (let i = state.potholes.length - 1; i >= 0; i--) {
+    const p = state.potholes[i];
+    p.x -= pxPerSec * dt;
+    if (Math.abs(p.x - playerX) < 26 && p.lane === state.lane && state.z < 18 && state.wheelieAngle < 35) {
+      state.hp -= 22; state.speed = 32; state.nitroTimer = 0;
+      state.potholes.splice(i, 1); continue;
+    }
+    if (p.x < -60) state.potholes.splice(i, 1);
+  }
+
+  for (let i = state.items.length - 1; i >= 0; i--) {
+    const it = state.items[i];
+    it.x -= pxPerSec * dt;
+    if (Math.abs(it.x - playerX) < 28 && it.lane === state.lane && state.z < 36) {
+      if (it.type === 'soda') state.soda++;
+      else { state.hp = Math.min(100, state.hp + 35); state.beerWobble = 2.0; }
+      state.items.splice(i, 1); continue;
+    }
+    if (it.x < -60) state.items.splice(i, 1);
+  }
+
+  state.copTimer -= dt;
+  if (state.copTimer <= 0 && state.cops.length < 2) {
+    state.copTimer = 7 + Math.random() * 5;
+    const lane = Math.floor(Math.random() * 3);
+    state.cops.push({ lane, x: -80, y: getLaneY(lane), mode: 'overtake', shootCd: 1.5 });
+  }
+
+  for (let i = state.cops.length - 1; i >= 0; i--) {
+    const c = state.cops[i];
+    if (c.mode === 'chase') {
+      const targetCopX = state.nitroTimer > 0 ? cw * 0.08 : cw * 0.16;
+      c.x += (targetCopX - c.x) * Math.min(1, dt * 3.5);
+      if (Math.random() < 0.025) c.lane = state.lane;
+      c.y += (getLaneY(c.lane) - c.y) * Math.min(1, dt * 6);
+      if (state.dist >= 2000) {
+        c.shootCd -= dt;
+        if (c.shootCd <= 0) {
+          c.shootCd = 2.0;
+          state.bullets.push({ lane: c.lane, x: c.x + 42, y: c.y - 18, vx: 360 });
+        }
+      }
+    } else {
+      c.x += (pxPerSec * 0.45 + 115) * dt;
+      c.y += (getLaneY(c.lane) - c.y) * Math.min(1, dt * 6);
+      if (Math.abs(c.x - playerX) < 42 && c.lane === state.lane && state.z < 26) {
+        state.hp -= 24; state.cops.splice(i, 1); continue;
+      }
+      if (c.x > cw + 100) { state.cops.splice(i, 1); continue; }
+    }
+  }
+
+  for (let i = state.spits.length - 1; i >= 0; i--) {
+    const s = state.spits[i];
+    s.x += s.vx * dt;
+    let hit = false;
+    for (let j = state.bullets.length - 1; j >= 0; j--) {
+      if (Math.hypot(s.x - state.bullets[j].x, s.y - state.bullets[j].y) < 22) {
+        state.bullets.splice(j, 1); hit = true; break;
+      }
+    }
+    if (!hit) {
+      for (const c of state.cops) {
+        if (Math.abs(s.x - c.x) < 38 && Math.abs(s.y - (c.y - 16)) < 24) { c.x -= 35; hit = true; break; }
+      }
+    }
+    if (hit || s.x < -30) state.spits.splice(i, 1);
+  }
+
+  for (let i = state.bullets.length - 1; i >= 0; i--) {
+    const b = state.bullets[i];
+    b.x += b.vx * dt;
+    if (Math.abs(b.x - playerX) < 22 && Math.abs(b.y - (state.y - 20 - state.z)) < 22 && state.z < 26) {
+      state.hp -= 16; state.bullets.splice(i, 1); continue;
+    }
+    if (b.x > cw + 30) state.bullets.splice(i, 1);
+  }
+
+  if (state.nitroTimer > 0) {
+    state.particles.push({ x: playerX - 28, y: state.y - 8 - state.z + (Math.random() - 0.5) * 6, vx: -240, life: 0.35, color: Math.random() < 0.5 ? '#38bdf8' : '#f97316' });
+  }
+  if (state.wheelieAngle > 58 && state.z === 0) {
+    state.particles.push({ x: playerX - 26, y: state.y - 2, vx: -180, life: 0.25, color: '#facc15' });
+  }
+  for (let i = state.particles.length - 1; i >= 0; i--) {
+    const pt = state.particles[i];
+    pt.x += pt.vx * dt; pt.life -= dt;
+    if (pt.life <= 0) state.particles.splice(i, 1);
+  }
+
+  UI.hpBar.style.width = Math.max(0, state.hp) + '%';
+  UI.soda.textContent = state.soda;
+  UI.speed.textContent = Math.round(state.speed);
+  UI.dist.textContent = Math.floor(state.dist);
+  if (state.hp <= 0) gameOver();
+}
+
+function drawScooterSide(x, y, z, angleDeg, drinking) {
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.beginPath(); ctx.ellipse(x, y + 4, 26, 7, 0, 0, Math.PI * 2); ctx.fill();
+
+  ctx.save();
+  ctx.translate(x - 18, y - 8 - z);
+  ctx.rotate((-angleDeg * Math.PI) / 180);
+
+  ctx.fillStyle = '#52525b'; ctx.beginPath(); ctx.roundRect(-8, -4, 24, 6, 3); ctx.fill();
+
+  ctx.fillStyle = '#09090b'; ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.arc(0, 0, 4.5, 0, Math.PI * 2); ctx.fill();
+
+  ctx.fillStyle = '#09090b'; ctx.beginPath(); ctx.arc(36, 0, 9, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f8fafc'; ctx.beginPath(); ctx.arc(36, 0, 4.5, 0, Math.PI * 2); ctx.fill();
+
+  ctx.strokeStyle = '#a1a1aa'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(36, 0); ctx.lineTo(28, -24); ctx.stroke();
+
+  ctx.fillStyle = '#09090b';
+  ctx.beginPath();
+  ctx.moveTo(-6, -8); ctx.lineTo(14, -8); ctx.lineTo(26, -24); ctx.lineTo(33, -24);
+  ctx.lineTo(31, -10); ctx.lineTo(14, -3); ctx.lineTo(-4, -3); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#3f3f46'; ctx.lineWidth = 1.5; ctx.stroke();
+
+  ctx.fillStyle = '#18181b';
+  ctx.beginPath(); ctx.moveTo(-10, -16); ctx.lineTo(12, -16); ctx.lineTo(10, -8); ctx.lineTo(-6, -8); ctx.closePath(); ctx.fill();
+
+  ctx.fillStyle = '#27272a'; ctx.beginPath(); ctx.roundRect(-6, -19, 18, 5, 2); ctx.fill();
+
+  ctx.fillStyle = '#fef08a'; ctx.fillRect(31, -28, 4, 6);
+  ctx.fillStyle = 'rgba(254, 240, 138, 0.16)';
+  ctx.beginPath(); ctx.moveTo(35, -27); ctx.lineTo(110, -40); ctx.lineTo(110, -8); ctx.lineTo(35, -23); ctx.closePath(); ctx.fill();
+
+  ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(4, -18); ctx.lineTo(15, -9); ctx.stroke();
+
+  ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.roundRect(-1, -36, 11, 19, 4); ctx.fill();
+
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(6, -32);
+  if (drinking) ctx.lineTo(14, -40); else ctx.lineTo(27, -26);
+  ctx.stroke();
+
+  ctx.fillStyle = '#09090b'; ctx.beginPath(); ctx.arc(5, -42, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(3, -49); ctx.lineTo(16, -48); ctx.lineTo(9, -46); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#38bdf8'; ctx.fillRect(8, -45, 5, 3.5);
+
+  if (drinking) { ctx.font = '18px sans-serif'; ctx.fillText('🥤✨', 14, -44); }
+  ctx.restore();
+}
+
+function drawPoliceCarSide(x, y) {
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.beginPath(); ctx.ellipse(x, y + 4, 44, 8, 0, 0, Math.PI * 2); ctx.fill();
+
+  ctx.save(); ctx.translate(x, y);
+  ctx.fillStyle = '#0f172a'; ctx.beginPath(); ctx.roundRect(-42, -20, 84, 15, 5); ctx.fill();
+  ctx.fillStyle = '#f8fafc'; ctx.fillRect(-14, -19, 30, 13);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath(); ctx.moveTo(-24, -20); ctx.lineTo(-14, -31); ctx.lineTo(16, -31); ctx.lineTo(26, -20); ctx.closePath(); ctx.fill();
+
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath(); ctx.moveTo(-19, -20); ctx.lineTo(-12, -29); ctx.lineTo(14, -29); ctx.lineTo(21, -20); ctx.closePath(); ctx.fill();
+
+  const blink = Math.floor(performance.now() / 130) % 2 === 0;
+  ctx.fillStyle = blink ? '#ef4444' : '#3b82f6'; ctx.fillRect(-4, -35, 10, 4);
+  ctx.fillStyle = blink ? 'rgba(239,68,68,0.28)' : 'rgba(59,130,246,0.28)';
+  ctx.beginPath(); ctx.arc(1, -33, 22, 0, Math.PI * 2); ctx.fill();
+
+  ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(-25, -5, 8, 0, Math.PI * 2); ctx.arc(25, -5, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.arc(-25, -5, 3.5, 0, Math.PI * 2); ctx.arc(25, -5, 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  const cw = canvas.width / window.devicePixelRatio;
+  const ch = canvas.height / window.devicePixelRatio;
+  const { roadTop, roadHeight } = getRoadMetrics();
+  const playerX = cw * 0.46;
+
+  ctx.save();
+  if (state.beerWobble > 0) ctx.translate(0, Math.sin(performance.now() * 0.015) * 5);
+
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, roadTop);
+  skyGrad.addColorStop(0, '#090d16'); skyGrad.addColorStop(1, '#1e293b');
+  ctx.fillStyle = skyGrad; ctx.fillRect(0, 0, cw, roadTop);
+
+  ctx.fillStyle = '#111827';
+  for (let i = -1; i < 6; i++) {
+    const bx = i * 90 - (state.cityOffset % 90);
+    const bh = 55 + ((i + 3) % 3) * 28;
+    ctx.fillRect(bx, roadTop - bh, 76, bh);
+    ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+    ctx.fillRect(bx + 12, roadTop - bh + 12, 10, 10);
+    ctx.fillRect(bx + 38, roadTop - bh + 28, 10, 10);
+    ctx.fillStyle = '#111827';
+  }
+
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(0, roadTop - 10, cw, 10);
+  ctx.fillRect(0, roadTop + roadHeight, cw, ch - (roadTop + roadHeight));
+
+  ctx.fillStyle = '#1f242d'; ctx.fillRect(0, roadTop, cw, roadHeight);
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 3;
+  ctx.setLineDash([32, 32]); ctx.lineDashOffset = state.roadOffset;
+  for (let l = 1; l <= 2; l++) {
+    const ly = roadTop + (roadHeight / 3) * l;
+    ctx.beginPath(); ctx.moveTo(0, ly); ctx.lineTo(cw, ly); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  for (const p of state.potholes) {
+    ctx.fillStyle = '#090a0d'; ctx.beginPath(); ctx.ellipse(p.x, p.y, p.rx, p.ry, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+
+  const renderList = [];
+  for (const it of state.items) {
+    renderList.push({ y: it.y, draw: () => {
+      ctx.font = '24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(it.type === 'soda' ? '🥤' : '🍺', it.x, it.y - 12);
+    }});
+  }
+  for (const c of state.cops) renderList.push({ y: c.y, draw: () => drawPoliceCarSide(c.x, c.y) });
+  renderList.push({ y: state.y, draw: () => drawScooterSide(playerX, state.y, state.z, state.wheelieAngle, state.drinkAnimTimer > 0) });
+
+  renderList.sort((a, b) => a.y - b.y);
+  for (const obj of renderList) obj.draw();
+
+  for (const pt of state.particles) {
+    ctx.fillStyle = pt.color; ctx.globalAlpha = Math.max(0, pt.life * 2.5);
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, 4.5, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  for (const s of state.spits) {
+    ctx.fillStyle = '#a3e635'; ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  for (const b of state.bullets) {
+    ctx.fillStyle = '#facc15'; ctx.fillRect(b.x - 8, b.y - 2, 16, 4);
+  }
+  ctx.restore();
+}
+
+function loop(now) {
+  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  lastTime = now;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
